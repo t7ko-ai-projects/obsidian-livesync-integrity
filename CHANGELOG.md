@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.13
+
+- "Show digest" is much faster on a large vault: it rereads only files whose size or
+  mtime changed since the last scan and takes the other hashes from that scan. The
+  integrity check still reads and hashes every file, and refreshes those hashes.
+- The file-hash key (600k PBKDF2 iterations) is derived once per session instead of on
+  every run.
+
 ## 0.1.12
 
 - The digest lists files alphabetically by path within each group (case-insensitive,
