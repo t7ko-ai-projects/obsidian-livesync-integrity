@@ -7,7 +7,7 @@ import type { App } from "obsidian";
 import { deriveHashKey } from "./crypto/manifest-crypto";
 import { computeDigest, type DigestBaseline, type DigestEntry } from "./digest";
 import type { LiveSyncCredentials } from "./livesync-credentials";
-import { buildManifest, type Manifest } from "./manifest";
+import { buildManifest, type HashCache, type Manifest } from "./manifest";
 import { fetchRemoteManifests } from "./remote-manifests";
 import { S3Client, type RequestFn } from "./s3/client";
 
@@ -18,6 +18,8 @@ export interface DigestRunOptions {
 	now?: number;
 	request?: RequestFn;
 	onProgress?: (message: string) => void;
+	/** Shared hash cache; unchanged files (size, mtime) are not reread. */
+	hashCache?: HashCache;
 }
 
 export interface DigestResult {
@@ -44,6 +46,8 @@ export async function runDigest(
 		exclusions: options.exclusions,
 		hashKey,
 		now,
+		cache: options.hashCache,
+		useCache: true,
 	});
 	const baseline: DigestBaseline = { savedAt: now, files: scan.files };
 	if (options.baseline === null) {

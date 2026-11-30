@@ -101,6 +101,14 @@ export interface ManifestBuildOptions {
 	exclusions: RegExp[];
 	hashKey: CryptoKey;
 	now?: number;
+	/**
+	 * Hashes from earlier scans. Every scan stores its result here. When
+	 * `useCache` is set and the cache was made with the same `hashKey`, a file
+	 * whose size and mtime are unchanged keeps its cached hash without being
+	 * read; otherwise every file is read (a full scan).
+	 */
+	cache?: HashCache;
+	useCache?: boolean;
 	/** Called after every file, so the UI can show progress. */
 	onProgress?: (done: number, total: number) => void;
 }
@@ -138,6 +146,19 @@ function isNotFoundError(e: unknown): boolean {
 	);
 }
 
+/** Hashes of the last scan, kept in memory between runs. */
+export interface HashCache {
+	key: CryptoKey | null;
+	files: Record<string, ManifestEntry>;
+}
+
+export function emptyHashCache(): HashCache {
+	return {
+		key: null,
+		files: Object.create(null) as Record<string, ManifestEntry>,
+	};
+}
+
 /** Hash every non-excluded vault file. Reads only; never writes. */
 export async function buildManifest(
 	app: App,
@@ -150,10 +171,22 @@ export async function buildManifest(
 	const entries: Record<string, ManifestEntry> = Object.create(
 		null,
 	) as Record<string, ManifestEntry>;
+	const cache = options.cache;
+	const cached =
+		cache && options.useCache && cache.key === options.hashKey
+			? cache.files
+			: null;
 	let done = 0;
 	for (const file of files) {
 		const path = file.path;
 		const { size, mtime } = file.stat;
+		const hit = cached ? fileEntry(cached, path) : undefined;
+		if (hit && hit.s === size && hit.m === mtime) {
+			entries[path] = hit;
+			done += 1;
+			options.onProgress?.(done, files.length);
+			continue;
+		}
 		const content = await readIfStillPresent(app, file, path);
 		if (content !== null) {
 			entries[path] = {
@@ -164,6 +197,10 @@ export async function buildManifest(
 		}
 		done += 1;
 		options.onProgress?.(done, files.length);
+	}
+	if (cache) {
+		cache.key = options.hashKey;
+		cache.files = entries;
 	}
 	return {
 		format: MANIFEST_FORMAT,

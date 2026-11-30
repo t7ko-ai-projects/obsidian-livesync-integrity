@@ -122,6 +122,15 @@ are in `AGENTS.local.md` (imported by `CLAUDE.md`); keep anything personal there
   sit under the path. The digest modal is `min(1100px, 95vw)` wide except on phones and
   when maximized.
 
+- **Hash cache for the digest** (`HashCache` in `manifest.ts`, one per plugin instance in
+  `main.ts`, memory only): every scan stores its entries there. The digest passes
+  `useCache`, so a file whose size and mtime match the cache keeps its cached hash
+  unread; the integrity check never uses it and always reads every file, which keeps
+  same-size, same-mtime changes (disk corruption) detectable within one check interval and
+  refreshes the cache. The cache applies only under the same `hashKey` object;
+  `deriveHashKey` memoizes the last passphrase's key so that identity holds and PBKDF2 runs
+  once per session. After a restart the first digest is a full scan unless a check ran.
+
 - **Second-sighting rule** (`confirmMismatches` in `compare.ts`, applied in
   `storeReport`): a mismatch key counts only if the previous check saw it
   (`lastSeenMismatchKeys` or `knownMismatchKeys` in `data.json`); first sightings go to

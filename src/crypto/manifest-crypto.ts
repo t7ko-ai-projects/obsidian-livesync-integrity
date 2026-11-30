@@ -33,8 +33,27 @@ function pbkdf2(salt: Uint8Array): Pbkdf2Params {
 	};
 }
 
-/** The HMAC key used for file hashes; identical on every device. */
-export async function deriveHashKey(passphrase: string): Promise<CryptoKey> {
+/** The last derived hash key, so PBKDF2 runs once per passphrase rather than
+ * once per run. Memory only; the same passphrase already sits in LiveSync. */
+let lastHashKey: { passphrase: string; key: Promise<CryptoKey> } | null = null;
+
+/** The HMAC key used for file hashes; identical on every device. The same
+ * passphrase returns the same key object (callers rely on that identity to
+ * tell whether cached hashes still apply). */
+export function deriveHashKey(passphrase: string): Promise<CryptoKey> {
+	if (lastHashKey?.passphrase !== passphrase) {
+		const key = deriveHashKeyUncached(passphrase);
+		lastHashKey = { passphrase, key };
+		key.catch(() => {
+			if (lastHashKey?.key === key) {
+				lastHashKey = null;
+			}
+		});
+	}
+	return lastHashKey.key;
+}
+
+async function deriveHashKeyUncached(passphrase: string): Promise<CryptoKey> {
 	const base = await passphraseKey(passphrase);
 	return crypto.subtle.deriveKey(
 		pbkdf2(utf8(HASH_KEY_SALT)),

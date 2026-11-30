@@ -15,6 +15,7 @@ import {
 import type { App } from "obsidian";
 import {
 	buildManifest,
+	emptyHashCache,
 	compileExclusions,
 	deviceIdFromKey,
 	isExcluded,
@@ -326,4 +327,65 @@ test("a file renamed or deleted during the scan is skipped, other read errors fa
 	const manifest = await buildManifest(app([kept, renamed]), options);
 	assert.deepEqual(Object.keys(manifest.files), ["a.md"]);
 	await assert.rejects(buildManifest(app([kept, broken]), options), /EACCES/);
+});
+
+test("the hash key is derived once per passphrase", async () => {
+	const k1 = deriveHashKey("pass");
+	assert.equal(k1, deriveHashKey("pass"));
+	const other = await deriveHashKey("other");
+	assert.notEqual(other, await k1);
+});
+
+test("a cached scan rereads only files whose size or mtime changed", async () => {
+	const stat = (size: number, mtime: number) => ({ size, mtime, ctime: 1 });
+	const files = [
+		{ path: "a.md", stat: stat(1, 1) },
+		{ path: "b.md", stat: stat(1, 1) },
+	];
+	const reads: string[] = [];
+	const content: Record<string, string> = { "a.md": "a", "b.md": "b" };
+	const app = {
+		vault: {
+			getFiles: () => files,
+			getFileByPath: () => null,
+			readBinary: (f: { path: string }) => {
+				reads.push(f.path);
+				return Promise.resolve(
+					utf8(content[f.path] ?? "").buffer as ArrayBuffer,
+				);
+			},
+		},
+	} as unknown as App;
+	const cache = emptyHashCache();
+	const options = {
+		deviceId: DEV,
+		deviceName: "",
+		exclusions: [],
+		hashKey: await deriveHashKey("pass"),
+		cache,
+	};
+	const full = await buildManifest(app, options);
+	assert.deepEqual(reads, ["a.md", "b.md"]);
+
+	reads.length = 0;
+	content["a.md"] = "A";
+	content["b.md"] = "B";
+	files[1]!.stat = stat(1, 2);
+	const cached = await buildManifest(app, { ...options, useCache: true });
+	assert.deepEqual(reads, ["b.md"]);
+	assert.equal(cached.files["a.md"]?.h, full.files["a.md"]?.h);
+	assert.notEqual(cached.files["b.md"]?.h, full.files["b.md"]?.h);
+
+	reads.length = 0;
+	const rescan = await buildManifest(app, options);
+	assert.deepEqual(reads, ["a.md", "b.md"]);
+	assert.notEqual(rescan.files["a.md"]?.h, full.files["a.md"]?.h);
+
+	reads.length = 0;
+	await buildManifest(app, {
+		...options,
+		useCache: true,
+		hashKey: await deriveHashKey("other"),
+	});
+	assert.deepEqual(reads, ["a.md", "b.md"]);
 });

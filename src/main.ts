@@ -11,7 +11,7 @@ import {
 import { isAutoDigestDue, markDigestSeen, noteDigestShown } from "./digest";
 import { runDigest } from "./digest-run";
 import { readLiveSyncCredentials } from "./livesync-credentials";
-import { compileExclusions, isValidDeviceId } from "./manifest";
+import { compileExclusions, emptyHashCache, isValidDeviceId } from "./manifest";
 import {
 	DESKTOP_TICK_MS,
 	effectiveQuietMinutes,
@@ -60,6 +60,9 @@ export default class LiveSyncIntegrityPlugin extends Plugin {
 	private lastScheduledFailure = "";
 	/** The automatic digest is waiting or scanning; scheduled checks hold. */
 	private digestPending = false;
+	/** File hashes of the last scan: the check refreshes it with a full scan,
+	 * the digest rereads only files whose size or mtime changed. */
+	private readonly hashCache = emptyHashCache();
 	/** Callbacks for open windows that show the running state. */
 	private readonly listeners = new Set<() => void>();
 
@@ -203,6 +206,7 @@ export default class LiveSyncIntegrityPlugin extends Plugin {
 				graceMs: this.settings.graceMinutes * MINUTE,
 				staleMs: STALE_INTERVALS * intervalMs,
 				previouslySeen: this.settings.seenManifests,
+				hashCache: this.hashCache,
 				onProgress: (message) =>
 					progress?.setMessage(`Integrity check: ${message}`),
 			});
@@ -323,6 +327,7 @@ export default class LiveSyncIntegrityPlugin extends Plugin {
 				deviceId: this.deviceId,
 				exclusions: regexes,
 				baseline: this.settings.digestBaseline,
+				hashCache: this.hashCache,
 				onProgress: (message) =>
 					progress?.setMessage(`Daily digest: ${message}`),
 			});

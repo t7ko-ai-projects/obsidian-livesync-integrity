@@ -3,7 +3,12 @@ import type { App } from "obsidian";
 import { compareManifests, type IntegrityReport } from "./compare";
 import { deriveHashKey } from "./crypto/manifest-crypto";
 import type { LiveSyncCredentials } from "./livesync-credentials";
-import { buildManifest, manifestKey, serializeManifest } from "./manifest";
+import {
+	buildManifest,
+	type HashCache,
+	manifestKey,
+	serializeManifest,
+} from "./manifest";
 import { fetchRemoteManifests } from "./remote-manifests";
 import { S3Client, type RequestFn } from "./s3/client";
 
@@ -22,6 +27,8 @@ export interface CheckOptions {
 	now?: number;
 	request?: RequestFn;
 	onProgress?: (message: string) => void;
+	/** Shared hash cache; the check always rescans fully and refreshes it. */
+	hashCache?: HashCache;
 }
 
 export async function runIntegrityCheck(
@@ -39,6 +46,8 @@ export async function runIntegrityCheck(
 		exclusions: options.exclusions,
 		hashKey,
 		now,
+		cache: options.hashCache,
+		useCache: false,
 	});
 	const report: IntegrityReport = {
 		createdAt: now,
